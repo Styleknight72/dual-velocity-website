@@ -42,17 +42,30 @@ async function takePhoto(){
   imageCanvas=document.createElement('canvas');imageCanvas.width=outWidth;imageCanvas.height=outHeight;
   const context=imageCanvas.getContext('2d',{alpha:false});if(!context)throw new Error('Unable to prepare photo.');
   const gradient=context.createLinearGradient(0,0,0,outHeight);gradient.addColorStop(0,'#242d35');gradient.addColorStop(1,'#11171c');context.fillStyle=gradient;context.fillRect(0,0,outWidth,outHeight);
-  try{renderer.setPixelRatio(1);renderer.setSize(outWidth,outHeight,false);renderer.render(scene,camera);context.drawImage(renderer.domElement,0,0,outWidth,outHeight);}
-  finally{renderer.setPixelRatio(previousRatio);renderer.setSize(previousSize.x,previousSize.y,false);renderer.render(scene,camera);}
+  const previousAspect=camera.aspect,previousView=camera.view?{...camera.view}:null;
+  try{
+   renderer.setPixelRatio(1);
+   const tileSize=Math.min(1536,limit);
+   for(let y=0;y<outHeight;y+=tileSize){for(let x=0;x<outWidth;x+=tileSize){
+    const tw=Math.min(tileSize,outWidth-x),th=Math.min(tileSize,outHeight-y);
+    camera.setViewOffset(outWidth,outHeight,x,y,tw,th);
+    renderer.setSize(tw,th,false);renderer.render(scene,camera);
+    context.drawImage(renderer.domElement,0,0,tw,th,x,y,tw,th);
+   }}
+  }finally{
+   if(previousView&&previousView.enabled)camera.setViewOffset(previousView.fullWidth,previousView.fullHeight,previousView.offsetX,previousView.offsetY,previousView.width,previousView.height);
+   else camera.clearViewOffset();
+   camera.aspect=previousAspect;camera.updateProjectionMatrix();
+   renderer.setPixelRatio(previousRatio);renderer.setSize(previousSize.x,previousSize.y,false);renderer.render(scene,camera);
+  }
   const blob=await canvasJpeg(imageCanvas,.95);if(photoUrl)URL.revokeObjectURL(photoUrl);
   photoFile=new File([blob],'StyleKnight-3D.jpg',{type:'image/jpeg'});photoUrl=URL.createObjectURL(photoFile);
   $('#photo-preview').src=photoUrl;$('#download-photo').href=photoUrl;$('#photo-details').textContent=outWidth+' × '+outHeight+' pixels · JPEG';$('#photo-error').textContent='';
   const supportsShare=!!(navigator.share&&navigator.canShare&&navigator.canShare({files:[photoFile]}));$('#share-photo').hidden=!supportsShare;
-  photoDialog.showModal();status.textContent='';
+  photoDialog.hidden=false;$('#close-photo').focus();status.textContent='';
  }catch(error){console.error(error);status.textContent='Could not make a photo. Please try again.';}
  finally{button.disabled=!model;if(imageCanvas){imageCanvas.width=1;imageCanvas.height=1;}}
 }
 $('#take-photo').addEventListener('click',takePhoto);
 $('#share-photo').addEventListener('click',async()=>{if(!photoFile)return;try{await navigator.share({files:[photoFile]});$('#photo-error').textContent='';}catch(error){if(error.name!=='AbortError')$('#photo-error').textContent='Could not open sharing. Try Download JPEG.';}});
-$('#close-photo').addEventListener('click',()=>photoDialog.close());
-photoDialog.addEventListener('close',()=>{if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl=null;photoFile=null;$('#photo-preview').removeAttribute('src');$('#download-photo').removeAttribute('href');});
+$('#close-photo').addEventListener('click',()=>{photoDialog.hidden=true;if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl=null;photoFile=null;$('#photo-preview').removeAttribute('src');$('#download-photo').removeAttribute('href');$('#take-photo').focus();});
