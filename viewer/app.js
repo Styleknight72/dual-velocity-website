@@ -12,7 +12,7 @@ function animate(){requestAnimationFrame(animate);controls.update();renderer.ren
 function setMode(v){mode=v; if(model)model.traverse(o=>{if(o.isMesh && original.has(o))o.material=v==='material'?original.get(o):v==='clay'?clay:wire});document.querySelectorAll('[data-mode]').forEach(b=>{const on=b.dataset.mode===v;b.classList.toggle('selected',on);b.setAttribute('aria-pressed',String(on))})}
 function dispose(root){const mats=new Set(),textures=new Set(),geos=new Set();root.traverse(o=>{if(o.geometry)geos.add(o.geometry);const m=original.get(o);for(const mat of (Array.isArray(m)?m:[m]))if(mat)mats.add(mat)});for(const m of mats){for(const v of Object.values(m))if(v?.isTexture)textures.add(v);m.dispose()}for(const t of textures){if(t.source?.data?.close)t.source.data.close();t.dispose()}for(const g of geos)g.dispose();original.clear()}
 function frame(){if(!model)return;model.updateWorldMatrix(true,true);const box=new THREE.Box3();model.traverse(o=>{if(o.isMesh&&o.visible&&!o.name.startsWith('Showcase | stage'))box.expandByObject(o)});if(box.isEmpty())box.setFromObject(model);if(box.isEmpty())throw Error('No visible geometry found.');const center=box.getCenter(new THREE.Vector3()),size=box.getSize(new THREE.Vector3()),radius=Math.max(size.x,size.y,size.z,0.001);controls.target.copy(center);const distance=radius/(2*Math.tan(THREE.MathUtils.degToRad(camera.fov/2)))*1.5/Math.min(1,camera.aspect); camera.position.copy(center).add(new THREE.Vector3(1,.55,1).normalize().multiplyScalar(distance));camera.near=Math.max(distance/10000,.00001);camera.far=distance*100;camera.updateProjectionMatrix();controls.minDistance=radius*.015;controls.maxDistance=radius*50;controls.update()}
-async function load(file){if(!file)return;if(!file.name.toLowerCase().endsWith('.glb')){status.textContent='Choose a .glb file. Blender .blend files need exporting first.';return}const token=++loadToken;status.textContent='Opening model…';const url=URL.createObjectURL(file);try{const gltf=await new GLTFLoader().loadAsync(url);if(token!==loadToken){gltf.scene.traverse(o=>{o.geometry?.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m?.dispose())});return}if(model){scene.remove(model);dispose(model)}if(currentUrl)URL.revokeObjectURL(currentUrl);currentUrl=url;model=gltf.scene;model.traverse(o=>{if(o.isMesh)original.set(o,o.material)});scene.add(model);frame();setMode('material');$('#model-name').textContent=file.name;$('#empty').hidden=true;$('#reset').disabled=false;document.querySelectorAll('[data-mode]').forEach(b=>b.disabled=false);status.textContent=''}catch(e){console.error(e);status.textContent='Could not open this model. Try another GLB file.';URL.revokeObjectURL(url)}finally{if(token!==loadToken)URL.revokeObjectURL(url)}}
+async function load(file){if(!file)return;if(!file.name.toLowerCase().endsWith('.glb')){status.textContent='Choose a .glb file. Blender .blend files need exporting first.';return}const token=++loadToken;status.textContent='Opening model…';const url=URL.createObjectURL(file);try{const gltf=await new GLTFLoader().loadAsync(url);if(token!==loadToken){gltf.scene.traverse(o=>{o.geometry?.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m?.dispose())});return}if(model){scene.remove(model);dispose(model)}if(currentUrl)URL.revokeObjectURL(currentUrl);currentUrl=url;model=gltf.scene;model.traverse(o=>{if(o.isMesh)original.set(o,o.material)});scene.add(model);frame();setMode('material');$('#model-name').textContent=file.name;$('#empty').hidden=true;$('#reset').disabled=false;$('#take-photo').disabled=false;document.querySelectorAll('[data-mode]').forEach(b=>b.disabled=false);status.textContent=''}catch(e){console.error(e);status.textContent='Could not open this model. Try another GLB file.';URL.revokeObjectURL(url)}finally{if(token!==loadToken)URL.revokeObjectURL(url)}}
 $('#open').onclick=$('#open-empty').onclick=()=>$('#file').click();$('#file').onchange=e=>{load(e.target.files[0]);e.target.value=''};$('#reset').onclick=frame;document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
 if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
 
@@ -23,3 +23,36 @@ async function loadDefault(){
  }catch(error){if(token===loadToken){console.error(error);status.textContent='The DV1000 could not load. Refresh to try again, or open your own model.';}}
 }
 loadDefault();
+
+// Render the current view at higher resolution, then offer it as a JPEG.
+let photoUrl=null,photoFile=null;
+const photoDialog=$('#photo-dialog');
+function canvasJpeg(canvas,quality){return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error('JPEG creation failed')),'image/jpeg',quality));}
+async function takePhoto(){
+ if(!model)return;
+ const button=$('#take-photo');button.disabled=true;status.textContent='Preparing photo…';
+ let imageCanvas;
+ try{
+  const width=viewport.clientWidth,height=viewport.clientHeight;if(!width||!height)throw new Error('The viewer has no size.');
+  const gl=renderer.getContext(), limits=gl.getParameter(gl.MAX_VIEWPORT_DIMS);
+  const limit=Math.min(4096,gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),limits[0],limits[1]);
+  const scale=Math.min(limit/Math.max(width,height),Math.sqrt(12000000/(width*height)));
+  const outWidth=Math.max(1,Math.floor(width*scale)),outHeight=Math.max(1,Math.floor(height*scale));
+  const previousSize=renderer.getSize(new THREE.Vector2()),previousRatio=renderer.getPixelRatio();
+  imageCanvas=document.createElement('canvas');imageCanvas.width=outWidth;imageCanvas.height=outHeight;
+  const context=imageCanvas.getContext('2d',{alpha:false});if(!context)throw new Error('Unable to prepare photo.');
+  const gradient=context.createLinearGradient(0,0,0,outHeight);gradient.addColorStop(0,'#242d35');gradient.addColorStop(1,'#11171c');context.fillStyle=gradient;context.fillRect(0,0,outWidth,outHeight);
+  try{renderer.setPixelRatio(1);renderer.setSize(outWidth,outHeight,false);renderer.render(scene,camera);context.drawImage(renderer.domElement,0,0,outWidth,outHeight);}
+  finally{renderer.setPixelRatio(previousRatio);renderer.setSize(previousSize.x,previousSize.y,false);renderer.render(scene,camera);}
+  const blob=await canvasJpeg(imageCanvas,.95);if(photoUrl)URL.revokeObjectURL(photoUrl);
+  photoFile=new File([blob],'StyleKnight-3D.jpg',{type:'image/jpeg'});photoUrl=URL.createObjectURL(photoFile);
+  $('#photo-preview').src=photoUrl;$('#download-photo').href=photoUrl;$('#photo-details').textContent=outWidth+' × '+outHeight+' pixels · JPEG';$('#photo-error').textContent='';
+  const supportsShare=!!(navigator.share&&navigator.canShare&&navigator.canShare({files:[photoFile]}));$('#share-photo').hidden=!supportsShare;
+  photoDialog.showModal();status.textContent='';
+ }catch(error){console.error(error);status.textContent='Could not make a photo. Please try again.';}
+ finally{button.disabled=!model;if(imageCanvas){imageCanvas.width=1;imageCanvas.height=1;}}
+}
+$('#take-photo').addEventListener('click',takePhoto);
+$('#share-photo').addEventListener('click',async()=>{if(!photoFile)return;try{await navigator.share({files:[photoFile]});$('#photo-error').textContent='';}catch(error){if(error.name!=='AbortError')$('#photo-error').textContent='Could not open sharing. Try Download JPEG.';}});
+$('#close-photo').addEventListener('click',()=>photoDialog.close());
+photoDialog.addEventListener('close',()=>{if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl=null;photoFile=null;$('#photo-preview').removeAttribute('src');$('#download-photo').removeAttribute('href');});
