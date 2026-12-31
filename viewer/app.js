@@ -15,3 +15,11 @@ function frame(){if(!model)return;const box=new THREE.Box3().setFromObject(model
 async function load(file){if(!file)return;if(!file.name.toLowerCase().endsWith('.glb')){status.textContent='Choose a .glb file. Blender .blend files need exporting first.';return}const token=++loadToken;status.textContent='Opening model…';const url=URL.createObjectURL(file);try{const gltf=await new GLTFLoader().loadAsync(url);if(token!==loadToken){gltf.scene.traverse(o=>{o.geometry?.dispose();const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>m?.dispose())});return}if(model){scene.remove(model);dispose(model)}if(currentUrl)URL.revokeObjectURL(currentUrl);currentUrl=url;model=gltf.scene;model.traverse(o=>{if(o.isMesh)original.set(o,o.material)});scene.add(model);frame();setMode('material');$('#model-name').textContent=file.name;$('#empty').hidden=true;$('#reset').disabled=false;document.querySelectorAll('[data-mode]').forEach(b=>b.disabled=false);status.textContent=''}catch(e){console.error(e);status.textContent='Could not open this model. Try another GLB file.';URL.revokeObjectURL(url)}finally{if(token!==loadToken)URL.revokeObjectURL(url)}}
 $('#open').onclick=$('#open-empty').onclick=()=>$('#file').click();$('#file').onchange=e=>{load(e.target.files[0]);e.target.value=''};$('#reset').onclick=frame;document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
 if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
+
+async function loadDefault(){
+ const token=++loadToken; const parts=[]; status.textContent='Loading the DV1000… 0%';
+ try { for(let i=0;i<14;i++){ if(token!==loadToken)return; const response=await fetch(new URL('./model/dv1000.part'+String(i).padStart(2,'0'),import.meta.url)); if(!response.ok)throw new Error('Model download failed'); parts.push(await response.arrayBuffer()); if(token!==loadToken)return; status.textContent='Loading the DV1000… '+Math.round((i+1)/14*100)+'%'; }
+ if(token!==loadToken)return; status.textContent='Preparing the DV1000…'; await load(new File(parts,'DV1000.glb',{type:'model/gltf-binary'}));
+ }catch(error){if(token===loadToken){console.error(error);status.textContent='The DV1000 could not load. Refresh to try again, or open your own model.';}}
+}
+loadDefault();
