@@ -18,7 +18,7 @@ if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch
 
 async function loadDefault(){
  const token=++loadToken; const parts=[]; status.textContent='Loading the DV1000… 0%';
- try { for(let i=0;i<14;i++){ if(token!==loadToken)return; const response=await fetch(new URL('./model/dv1000.part'+String(i).padStart(2,'0'),import.meta.url)); if(!response.ok)throw new Error('Model download failed'); parts.push(await response.arrayBuffer()); if(token!==loadToken)return; status.textContent='Loading the DV1000… '+Math.round((i+1)/14*100)+'%'; }
+ try { for(let i=0;i<14;i++){ if(token!==loadToken)return; const response=await fetch(new URL('./model/v2/dv1000.part'+String(i).padStart(2,'0'),import.meta.url)); if(!response.ok)throw new Error('Model download failed'); parts.push(await response.arrayBuffer()); if(token!==loadToken)return; status.textContent='Loading the DV1000… '+Math.round((i+1)/14*100)+'%'; }
  if(token!==loadToken)return; status.textContent='Preparing the DV1000…'; await load(new File(parts,'DV1000.glb',{type:'model/gltf-binary'}));
  }catch(error){if(token===loadToken){console.error(error);status.textContent='The DV1000 could not load. Refresh to try again, or open your own model.';}}
 }
